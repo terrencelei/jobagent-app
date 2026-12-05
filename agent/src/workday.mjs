@@ -63,6 +63,9 @@ export function needsWorkdayAnswer(field, resolved) {
   // Re-enter only a known text answer through the normal fill/blur path.
   if (field.invalid && resolved && ['text','textarea'].includes(field.kind)) return true;
   if (!field.value) return true;
+  // Skills pills are chosen from the employer's taxonomy and verified by fillWorkdaySkills; a rule's
+  // generic term (e.g. "CAD") never matches a pill list, so a filled Skills field is settled (Daimler Truck 18247).
+  if (field.kind === 'prompt' && /^type to add skills\s*\*?$/i.test(field.label)) return false;
   if (field.kind === 'text' && /^(first name|last name|city|email(?: address)?|address line 1|postal code|zip code)\s*\*?$/i.test(field.label)) return true;
   return Boolean(resolved && !pickOption([field.value], resolved.candidates));
 }

@@ -131,7 +131,22 @@ const STEPS = [
       ${choice('eligibility.work_authorization', 'authorized', 'Otherwise authorized', 'No sponsorship needed now or later')}
       ${choice('eligibility.work_authorization', 'needs_sponsorship', 'Need sponsorship', 'Now or in the future')}
     </div></div>
-    <div class="panel tan">${toggle('eligibility.clearance_eligible', 'Eligible for a U.S. security clearance', 'Keeps defense and government roles that require clearance eligibility.')}</div>`},
+    <div class="panel tan">${toggle('eligibility.clearance_eligible', 'Eligible for a U.S. security clearance', 'Keeps defense and government roles that require clearance eligibility.')}</div>
+    <div class="panel"><div class="card">
+      <h2><i class="fa-solid fa-clipboard-check"></i> Optional questions employers ask</h2>
+      <span class="lede" style="font-size:13px">Answer once and JobAgent reuses it. “Ask me” leaves a question for you to answer the first time it comes up.</span>
+      <div class="choices">
+        ${choice('eligibility.veteran', 'decline', 'Veteran status: ask me', 'You answer when an employer asks')}
+        ${choice('eligibility.veteran', 'no', 'Not a protected veteran', 'Answered automatically')}
+        ${choice('eligibility.veteran', 'yes', 'I am a veteran', 'You answer each form')}
+      </div>
+      <div class="choices">
+        ${choice('eligibility.disability', 'decline', 'Disability status: ask me', 'You answer when an employer asks')}
+        ${choice('eligibility.disability', 'no', 'No disability', 'Answered automatically')}
+        ${choice('eligibility.disability', 'yes', 'I have a disability', 'You answer each form')}
+      </div>
+      <div class="fields">${field('eligibility.how_heard', 'How did you hear about us?', {hint: 'Used when an employer asks. The employer’s own website is the safe default.'})}</div>
+    </div></div>`},
   {key: 'sources', title: 'Job sources', render: () => `
     ${head('Step 8', 'Where to look', 'Company career sites are always read. Add the boards you want on top.')}
     <div class="panel">
@@ -169,6 +184,15 @@ function renderConnect() {
   const ai = meta.ai || {}, g = meta.gmail || {};
   const note = k => connectNote[k] ? `<div class="note ${connectNote[k].ok ? 'good' : 'bad'}" role="status">${esc(connectNote[k].text)}</div>` : '';
   return `${head('Step 10', 'Connect your accounts', 'Your own AI subscription reads postings and fills forms. The rest is optional but saves you steps.')}
+    <div class="panel tan"><div class="card">
+      <h2><i class="fa-solid fa-shield-halved"></i> Only your accounts are used</h2>
+      <ul class="lede" style="font-size:13px;margin:6px 0 0 18px;display:grid;gap:4px">
+        <li><strong>Your AI:</strong> you sign in to your own Claude, ChatGPT or Google subscription on that provider’s page. JobAgent never sees the password or token.</li>
+        <li><strong>Your Gmail:</strong> your own Google sign-in, read-only. JobAgent can read mail to find job alerts and verification codes; it cannot send, delete or label anything.</li>
+        <li><strong>Employer sites:</strong> your email is the username, with the one password you choose below. It is saved in your computer’s credential store (a file only you can read if there is none).</li>
+        <li>Nobody else’s keys, accounts or tokens are ever used, and your answers stay on this computer. Read the full list in PRIVACY.md.</li>
+      </ul>
+    </div></div>
     <div class="panel"><div class="card">
       <h2><i class="fa-solid fa-robot"></i> Your AI</h2>
       <span class="lede" style="font-size:13px">Sign in to the AI subscription you already pay for. JobAgent runs on it, so there is nothing extra to buy and no API key to paste. You sign in on the provider’s own page; JobAgent never sees your password.</span>
@@ -186,8 +210,8 @@ function renderConnect() {
       ${note('ai')}
     </div></div>
     <div class="panel tan"><div class="card">
-      <h2><i class="fa-solid fa-key"></i> Password for employer sites</h2>
-      <span class="lede" style="font-size:13px">Many employers (Workday, iCIMS and others) need an account to apply. JobAgent creates them with your email and this password. It is kept in your computer’s secure credential store${meta.site_password_saved ? '; one is already saved' : ''}.</span>
+      <h2><i class="fa-solid fa-key"></i> Username and password for employer sites</h2>
+      <span class="lede" style="font-size:13px">Many employers (Workday, iCIMS and others) need an account to apply. JobAgent creates them with your email (${esc(state.about.email || 'the one from step 1')}) as the username and this password. It is kept in your computer’s secure credential store${meta.site_password_saved ? '; one is already saved' : ''}.</span>
       <div class="fields"><label>Password<input type="password" id="sitePassword" autocomplete="new-password" minlength="8"></label></div>
       <div><button type="button" class="btn" id="saveSitePassword">Save password</button></div>
       ${note('site')}

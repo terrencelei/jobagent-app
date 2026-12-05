@@ -20,3 +20,13 @@ test('profile already in use never launches a competing browser',async()=>{
  await assert.rejects(openWorkdayBrowser({launchPersistentContext:async()=>{calls++;throw Error('ProcessSingleton: user data directory is already in use');}},'/unused'),/already in use/);
  assert.equal(calls,1);
 });
+test('a tenant profile held by another run ends as a queue retry, not a crash (DTNA 19270)',async()=>{
+ const {outcome}=await import('../src/dashboard-workday.mjs');
+ const {workdayProfileBusy}=await import('../src/workday-browser.mjs');
+ const error=Error('browserType.launchPersistentContext: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.');
+ const reason=workdayProfileBusy(error,'dtna');
+ assert.match(reason,/^Site unavailable: .*dtna.*in use by another application run/);
+ const result=outcome({status:'blocked',reason});
+ assert.equal(result.status,'blocked');assert.equal(result.message,reason);
+ assert.equal(workdayProfileBusy(Error('Timeout 30000ms exceeded'),'dtna'),null);
+});

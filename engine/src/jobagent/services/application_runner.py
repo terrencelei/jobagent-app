@@ -1726,7 +1726,8 @@ class ApplicationRunner:
             # Unattended applications must never inherit a manual browser or
             # switch to headed recovery. Explicit viewing uses a separate
             # applicant-requested manual run, not this automatic launcher.
-            worker_env = {**os.environ, 'APPLICATION_AGENT_HEADED': '0'}
+            # The student's own site password reaches the worker here; API keys and gateway variables never do.
+            worker_env = vault.model_env({**os.environ, 'APPLICATION_AGENT_HEADED': '0'})
             worker_env.pop('WORKDAY_CDP', None)
             process = self.popen([self._node() or 'node', str(self.agent_dir / script), str(run_dir)],
                                  cwd=self.agent_dir, stdout=log, stderr=log, start_new_session=True, env=worker_env)
@@ -2462,7 +2463,10 @@ class ApplicationRunner:
                      statuses.get(self.data['slots'][i], {}).get('status', 'ready') == 'ready'), None)
 
     def workday_password_set(self):
-        # Checks only that he has filled it in; the value is never read into the dashboard.
+        # Checks only that a password is saved (Setup's credential store, or the agent's workday.env); the value
+        # is never read into the dashboard.
+        if vault.get(vault.SITE_PASSWORD):
+            return True
         try:
             text = (self.agent_dir / 'private/workday.env').read_text()
         except OSError:

@@ -13,3 +13,10 @@ test('a sign-in or verification page is not a confirmation',()=>{
 test("Tesla's received page reads as a confirmation (Tesla 2976)",()=>{
  assert.ok(confirmationPageText('Careers Your Application Has Been Received Applied Reinforcement Learning Engineer, Whole Body Controls, Optimus What\'s Next Check your email to create your Tesla Connect account.'));
 });
+test('a success sentence above an open application form is not his Submit',async()=>{
+ const {applicationFieldsOpen}=await import('../src/dashboard-worker.mjs');
+ const form={frames:[{controls:[{type:'text',label:'First Name *'},{type:'submit',label:'Next'}]}]};
+ const done={frames:[{controls:[{type:'a',label:'About Us'},{type:'text',label:'Search jobs'},{type:'button',label:'Back to jobs'}]}]};
+ assert.equal(applicationFieldsOpen(form),true);
+ assert.equal(applicationFieldsOpen(done),false);
+});

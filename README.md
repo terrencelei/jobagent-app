@@ -30,6 +30,8 @@ runs out. Install at least one of the tools first (links shown in Setup).
 Everything a student enters stays on their computer: profile and search in a per-user folder, and
 secrets (employer-site password, Gmail token, the chosen AI) in the operating system's credential store.
 
+See [PRIVACY.md](PRIVACY.md) for exactly which accounts JobAgent connects to (yours only) and where each credential lives.
+
 ## Run it locally
 
 ```bash

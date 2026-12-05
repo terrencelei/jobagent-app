@@ -38,7 +38,9 @@ test('CLI decision receives run context and aligned system contract without spaw
  const {decide}=await import('../src/dashboard-worker.mjs');
  let captured;
  const result=await decide({engine:'claude',job:{id:42,company:'Fixture Company',title:'Mechanical Engineer',url:'https://example.test/role',location:'United States'},profile:{answers:{}},bank:{},snap:{url:'https://example.test/role',frames:[]},history:[{action:'rejected',control:'Owned dropdown did not advance'}],context:{runDir:'/tmp/decision-fixture/run-42',jobStatePath:'/tmp/decision-fixture/state/jobagent-42.json'},execImpl:async(_command,args,prompt)=>{
-  captured={args,input:JSON.parse(prompt)};
+  const system=args.includes('--system-prompt')?args[args.indexOf('--system-prompt')+1]:'';
+  const fixed=system.includes('\n{')?JSON.parse(system.slice(system.lastIndexOf('\n{')+1)):{};
+  captured={args,input:{...fixed,...JSON.parse(prompt)}};
   return {code:0,stderr:'',stdout:JSON.stringify({structured_output:{action:'human',control:'',fact:'',message:'Local fixture inspection complete'},usage:{}})};
  }});
  assert.equal(result.action.action,'human');

@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / 'data/application-runner/attention-monitor.json'
 BASE = 'http://127.0.0.1:8000/api/applications'
-COORDINATION = ROOT.parent / 'application-agent/private/agent-coordination.md'
+COORDINATION = ROOT.parent / 'agent/private/agent-coordination.md'
 
 
 def api(method, path, body=None):

@@ -107,7 +107,7 @@ export function profileFact(label, answers = {}, context = {}) {
    if(pick||!opts.length)return {key:'noCurrentEmployer',value:pick??'No',candidates:[pick??'No']};
   }
  }
- if(/^Which company are you currently employed with\??$/i.test(q)&&context.history?.some(h=>h.company==='IGEL Technology'&&h.to===null))return {key:'workHistory',value:'IGEL Technology'};
+ if(/^Which company are you currently employed with\??$/i.test(q)&&context.history?.some(h=>h.company&&h.to===null))return {key:'workHistory',value:context.history.find(h=>h.company&&h.to===null).company};
  if(/^Have you worked with us before\??$/i.test(q)&&/^(xAI|SpaceX|SpaceXAI)$/i.test(context.company??'')&&answers.spacexHistory==='I have never worked for SpaceX, SpaceXAI, xAI, X, or Twitter')return {key:'spacexHistory',value:answers.spacexHistory,candidates:[answers.spacexHistory,'No']};
  if(context.options?.length===2&&context.options.every(o=>['Yes','No'].includes(o))){
   for(const key of ['gender','eeoRace','veteranStatus'])if(answers[key]&&q.toLowerCase()===String(answers[key]).toLowerCase())return {key,value:'Yes'};
@@ -158,7 +158,7 @@ export function profileFact(label, answers = {}, context = {}) {
   [/^(?:\d+\.\s*)?Have you contributed to any hands-on hardware project\b/i,'handsOnHardwareExperience'],
  ])if(pattern.test(q)&&['Yes','No'].includes(answers[key]))return {key,value:answers[key]};
  if(/^The Mechanical Team at Astranis hires mechanical engineers/i.test(q)&&answers.mechanicalSpecialization)return {key:'mechanicalSpecialization',value:answers.mechanicalSpecialization,candidates:[answers.mechanicalSpecialization,'B. Mechanisms design and analysis']};
- if(/^Are you currently employed\? If yes, may we speak to your present employer\?$/i.test(q)&&context.history?.some(h=>h.to===null&&h.company==='IGEL Technology')&&['Yes','No'].includes(answers.mayContactCurrentEmployer))return {key:'mayContactCurrentEmployer',value:answers.mayContactCurrentEmployer==='Yes'?'Currently employed, you may contact my current employer.':'Currently employed, do not contact my current employer.'};
+ if(/^Are you currently employed\? If yes, may we speak to your present employer\?$/i.test(q)&&context.history?.some(h=>h.to===null&&h.company)&&['Yes','No'].includes(answers.mayContactCurrentEmployer))return {key:'mayContactCurrentEmployer',value:answers.mayContactCurrentEmployer==='Yes'?'Currently employed, you may contact my current employer.':'Currently employed, do not contact my current employer.'};
  if(/^(?:What is your highest level of completed education\??|Indicate the highest level of education that you have completed:)$/i.test(q)&&typeof answers.highestCompletedEducation==='string')return {key:'highestCompletedEducation',value:answers.highestCompletedEducation,candidates:[answers.highestCompletedEducation,...(/bachelor/i.test(answers.highestCompletedEducation)?['BA/BS/BSN']:[])]};
  // iRecruit "Years Completed (numeric field)" on the in-progress degree row (Piper 13343): academic years
  // finished since the saved start, counted at each June, never past the expected graduation.

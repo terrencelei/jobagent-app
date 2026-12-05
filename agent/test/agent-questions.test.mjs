@@ -13,7 +13,9 @@ test('known profile facts resolve with equivalent options before consulting the 
 function cli(action,engine='claude'){
  return async(command,args,prompt)=>{
   assert.equal(command,`/fixture/${engine}`);
-  assert.ok(JSON.parse(engine==='codex'?prompt.slice(prompt.indexOf('{"job"')):prompt).confirmedAnswers.solidworksExperience);
+  const system=args.includes('--system-prompt')?args[args.indexOf('--system-prompt')+1]:'';
+  const fixed=system.includes('\n{')?JSON.parse(system.slice(system.lastIndexOf('\n{')+1)):{};
+  assert.ok((fixed.confirmedAnswers??JSON.parse(engine==='codex'?prompt.slice(prompt.indexOf('{"job"')):prompt).confirmedAnswers).solidworksExperience);
   return {code:0,stderr:'',stdout:engine==='claude'?JSON.stringify({structured_output:action,usage:{input_tokens:1}}):JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(action)}})};
  };
 }

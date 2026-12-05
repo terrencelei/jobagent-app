@@ -195,6 +195,11 @@ class Search(BaseModel):
 class Eligibility(BaseModel):
     work_authorization: Literal['citizen', 'permanent_resident', 'authorized', 'needs_sponsorship'] = 'citizen'
     clearance_eligible: bool = True
+    # Standing answers for the optional self-identification questions; 'decline' leaves them unanswered, so the
+    # application agent asks once on Approvals and remembers the answer.
+    veteran: Literal['decline', 'no', 'yes'] = 'decline'
+    disability: Literal['decline', 'no', 'yes'] = 'decline'
+    how_heard: str = Field(default='Company website', max_length=80)
 
 
 class Sources(BaseModel):
@@ -257,7 +262,7 @@ def _blank_draft() -> dict:
                    'start_date': grad.replace(day=15).isoformat(), 'available_during_school_year': False,
                    'locations': [], 'location_strict': False, 'relocation': True, 'remote_ok': True, 'min_salary': 0,
                    'max_required_years': 2, 'degree_fields': []},
-        'eligibility': {'work_authorization': 'citizen', 'clearance_eligible': True},
+        'eligibility': {'work_authorization': 'citizen', 'clearance_eligible': True, 'veteran': 'decline', 'disability': 'decline', 'how_heard': 'Company website'},
         'sources': {'indeed': True, 'linkedin': True, 'email': True, 'handshake': False, 'handshake_school': ''},
     }
 
@@ -301,7 +306,8 @@ def current_draft() -> dict:
                    'max_required_years': int(cand.get('max_required_experience_years') or 2),
                    'degree_fields': list(cand.get('acceptable_degree_fields') or [])},
         'eligibility': {'work_authorization': auth,
-                        'clearance_eligible': 'eligible' in str(cand.get('security_clearance', '')).lower()},
+                        'clearance_eligible': 'eligible' in str(cand.get('security_clearance', '')).lower(),
+                        'veteran': 'decline', 'disability': 'decline', 'how_heard': 'Company website'},
         'sources': {'indeed': bool(setting('indeed.enabled')), 'linkedin': bool(setting('linkedin.enabled')),
                     'email': bool(setting('email.enabled')), 'handshake': bool(setting('handshake.enabled')),
                     'handshake_school': str((search.get('handshake') or {}).get('school') or '')},
@@ -372,6 +378,28 @@ def _split_name(name: str):
     return (parts[0], ' '.join(parts[1:])) if parts else ('', '')
 
 
+def _standing_answers(form: 'SetupForm') -> dict:
+    """The yes/no facts employers ask on nearly every form, from what the student said in Setup. Anything they
+    declined to answer is left out, so the agent asks once and remembers (the Profile page edits these later)."""
+    e, auth = form.eligibility, form.eligibility.work_authorization
+    sponsor = auth == 'needs_sponsorship'
+    yn = lambda flag: 'Yes' if flag else 'No'
+    out = {'requiresSponsorship': yn(sponsor), 'sponsorshipYesNo': yn(sponsor),
+           'workAuthorizationCountries': [] if sponsor else ['United States'],
+           'citizenshipCountries': ['United States'] if auth == 'citizen' else [],
+           'itarEligible': yn(auth in ('citizen', 'permanent_resident')),
+           'clearanceEligibleYesNo': yn(e.clearance_eligible and not sponsor), 'currentSecurityClearance': 'No',
+           'willingToRelocate': yn(form.search.relocation), 'earliestStartDate': form.search.start_date,
+           'hearAbout': e.how_heard.strip() or 'Company website'}
+    if form.education.majors:
+        out['major'] = form.education.majors[0]
+    if e.veteran == 'no':
+        out.update(veteranStatus='I am not a protected veteran', selfIdVeteran='No, I am not a veteran')
+    if e.disability == 'no':
+        out['disabilityStatus'] = 'No, I do not have a disability and have not had one in the past'
+    return out
+
+
 def build_agent_profile(form: SetupForm, base: dict, resume_rel: Optional[str]) -> dict:
     """The application agent's profile.json. Contact answers and policy always follow the form; work history
     and education are written only while the agent has none (the Profile page edits them afterwards)."""
@@ -386,6 +414,7 @@ def build_agent_profile(form: SetupForm, base: dict, resume_rel: Optional[str]) 
         if value:
             answers[key] = value
     answers.setdefault('country', 'United States')
+    answers.update(_standing_answers(form))
     out['answers'] = answers
     policy = dict(out.get('policy') or {})
     policy.update(minimumBaseSalary=form.search.min_salary, availableFrom=form.search.start_date)

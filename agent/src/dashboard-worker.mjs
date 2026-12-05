@@ -31,7 +31,7 @@ import {ashbyApplicationPage,waitForAshbyForm,ashbyJobNotFound} from './ashby-re
 import { normalizeApplicationLink } from './application-links.mjs';
 import {nativeInputValue} from './native-input-value.mjs';
 import {textDateInputValue,monthYearPair,fillMonthYear} from './text-date-input.mjs';
-import {decisionAnswerBank} from './decision-answer-bank.mjs';
+import {decisionAnswerBank,relevantAnswers} from './decision-answer-bank.mjs';
 import {rebindControl,hasNewFormControls,hasVerificationControls} from './control-identity.mjs';
 import {readFile,writeFile,rename,mkdir,readdir,open,unlink,mkdtemp,rm,copyFile} from 'node:fs/promises';
 import {dirname,resolve,join,basename} from 'node:path';
@@ -51,7 +51,7 @@ import {US_STATE_NAMES} from './profile-facts.mjs';
 import {applicationUserAgent,siteNavigationFailure,closedTabFailure} from './browser-identity.mjs';
 // Every context, headless or visible, presents the Chrome user agent (browser-identity.mjs).
 async function applicationContext(browser,extra={}){const probe=await browser.newContext();let ua;try{ua=await (await probe.newPage()).evaluate(()=>navigator.userAgent);}finally{await probe.close();}const userAgent=applicationUserAgent(ua);return browser.newContext({viewport:{width:1280,height:900},...(userAgent&&userAgent!==ua?{userAgent}:{}),...extra});}
-import {loadAnswers,questionId,saveBank,loadBank,recordApprovals,SHARED,sharedEligible,learnApprovals,placeholderAnswer,lookup as lookupAnswer} from './companies.mjs';
+import {loadAnswers,questionId,saveBank,loadBank,recordApprovals,SHARED,sharedEligible,learnApprovals,placeholderAnswer,lookup as lookupAnswer,intentOf} from './companies.mjs';
 import {capExceeded} from './core.mjs';
 import {capAllowed,detectCap} from './application-caps.mjs';
 import {PREFERENCE_FACTS,preferenceAnswer,salaryExpectation,confirmedFactIsNewer,internshipCompensationQuestion} from './applicant-preferences.mjs';
@@ -213,6 +213,9 @@ export const SUBMIT_FIX_MODELS=['claude-opus-5-5','claude-fable-5-1'];
 // A Submit in a form with at most one field is an entry gate (Cisco's email-only first page, 12281).
 // A single checkbox the worker ticks on its own (his rule of 2026-11-02): marked required, or a must-agree privacy
 // consent inside the form whose only 'required' marker is its caption (Kratos 14919 on submit4jobs/pereless, lesson 478).
+// A success sentence counts as his own Submit only once the application form is gone: an intro page can say "Thank you
+// for applying" above the fields it still wants. Search boxes are not application fields.
+export const applicationFieldsOpen=snap=>(snap?.frames??[]).some(f=>(f.controls??[]).some(c=>!['a','link','button','submit','hidden'].includes(c.type)&&!/\bsearch\b/i.test(c.label??'')));
 export const mustTickBox=c=>!!c&&c.type==='checkbox'&&(c.required===true||inFormConsentToTick(c))&&c.value!=='true'&&!c.disabled;
 export function isFinalControl(control,answered=[],job={}){return !isApplicationEntry(control,answered,job)&&!(['a','link'].includes(control.type)&&control.inForm===false)&&!(Number.isFinite(control.formFields)&&control.formFields<=1&&answered.length>0&&answered.every(a=>/\be-?mail\b/i.test(a.label??'')))&&(finalButton(control.label)||applyLabel(control.label,job)||control.type==='submit'&&!safeNavigation(control.label,job));}
 // Campbell Scientific (12670) lists its roles in an embedded Paycor frame whose list sits inside a form; the
@@ -942,9 +945,9 @@ export function execCLI(command,args,input,{timeout=setting('worker.step_timeout
  });
 }
 const limitMessage=text=>/(?:usage|session|weekly|daily|rate) limit|limit reached|quota|too many requests/i.test(text);
-async function decideClaude({command,model,prompt,execImpl,lean=false}){
+async function decideClaude({command,model,prompt,fixed,execImpl,lean=false}){
  // Lean: the form instructions alone, no tools, MCP servers or settings files (step-mode.mjs).
- const args=lean?['-p','--output-format','stream-json','--verbose','--json-schema',JSON.stringify(ACTION_SCHEMA),'--system-prompt',INSTRUCTIONS,...LEAN_CLAUDE_ARGS]
+ const args=lean?['-p','--output-format','stream-json','--verbose','--json-schema',JSON.stringify(ACTION_SCHEMA),'--system-prompt',fixed?`${INSTRUCTIONS}\n\nThis application's fixed context (job, confirmedAnswers, confirmedDocuments), the same at every step:\n${JSON.stringify(fixed)}`:INSTRUCTIONS,...LEAN_CLAUDE_ARGS]
   :['-p','--output-format','stream-json','--verbose','--json-schema',JSON.stringify(ACTION_SCHEMA),'--append-system-prompt',`${INSTRUCTIONS}\n${CAPABILITY_CONTEXT}`,...CLAUDE_CAPABILITIES,'--no-session-persistence'];
  if(model)args.push('--model',model);
  // Streamed events show whether a stalled step got past startup, so a startup-only stall can be replayed once.
@@ -988,7 +991,13 @@ async function decideOpenCode({command,model,prompt,execImpl}){
 }
 export async function decide({engine='codex',command,model,snap,profile,bank,job,history,context={},execImpl=execCLI}){
  const decisionBank=decisionAnswerBank(bank,snap,job,context.approvedAnswers);
- const input=JSON.stringify({job:{id:job.id,url:job.url,company:job.company,title:job.title,location:job.location,salaryMin:job.salaryMin,salaryMax:job.salaryMax,salary:job.salary},confirmedAnswers:{...availableFacts(profile,job.company),...(salaryExpectation(profile.answers,job)!==null?{minimumAnnualSalary:salaryExpectation(profile.answers,job)}:{})},approvedQuestionAnswers:decisionBank.answers,supersededAnswerAliases:decisionBank.supersededAnswerAliases,confirmedDocuments:Object.keys(profile.documents??{}),page:snap,recentActions:history.slice(-8),...(context.siteHints?.length?{siteHints:context.siteHints.map(h=>h.text)}:{}),...applicationDecisionContext({job,history,artifactRoot:join(ROOT,'artifacts'),...context})});
+ // Only the answers this page could use (decision-answer-bank.mjs relevantAnswers); worker.page_answer_bank=false sends the whole bank again.
+ if(setting('worker.page_answer_bank',true)!==false)decisionBank.answers=relevantAnswers(decisionBank.answers,snap,{job,approvedAnswers:context.approvedAnswers??[],intentOf});
+ // Facts that stay the same for the whole application come first; the lean Claude step sends them in the
+ // system prompt (cached between steps) and only the page and progress as the message.
+ const fixed={job:{id:job.id,url:job.url,company:job.company,title:job.title,location:job.location,salaryMin:job.salaryMin,salaryMax:job.salaryMax,salary:job.salary},confirmedAnswers:{...availableFacts(profile,job.company),...(salaryExpectation(profile.answers,job)!==null?{minimumAnnualSalary:salaryExpectation(profile.answers,job)}:{})},confirmedDocuments:Object.keys(profile.documents??{})};
+ const step={approvedQuestionAnswers:decisionBank.answers,supersededAnswerAliases:decisionBank.supersededAnswerAliases,page:snap,recentActions:history.slice(-8),...(context.siteHints?.length?{siteHints:context.siteHints.map(h=>h.text)}:{}),...applicationDecisionContext({job,history,artifactRoot:join(ROOT,'artifacts'),...context})};
+ const input=JSON.stringify({...fixed,...step});
  // At the engine's plan limit the step goes to agy's models in turn until the engine resets (model-fallback.mjs).
  if(engine==='opencode'){
   const result=await decideOpenCode({command,model,prompt:input,execImpl});
@@ -997,7 +1006,7 @@ export async function decide({engine='codex',command,model,snap,profile,bank,job
  if(engine==='claude'||engine==='codex'||engine==='agy'){
   const lean=leanStep(history);
   const result=await withAgyFallback(engine,
-  ()=>engine==='claude'?decideClaude({command,model,prompt:input,execImpl,lean}):decideCodex({command,model,prompt:input,execImpl,lean}),
+  ()=>engine==='claude'?decideClaude({command,model,prompt:lean?JSON.stringify(step):input,fixed:lean?fixed:undefined,execImpl,lean}):decideCodex({command,model,prompt:input,execImpl,lean}),
   agyModel=>decideAgy({model:agyModel,prompt:input,system:INSTRUCTIONS,schema:ACTION_SCHEMA,execImpl}),{log:context.log,onModel:context.onModel,
    openCodeModels:async()=>{try{const result=await execImpl('opencode',['models'],'',{cwd:ROOT,timeout:15000});return result.code===0?result.stdout.split('\n').map(line=>line.trim()).filter(line=>line.includes('/')):[];}catch{return[];}},
    viaOpenCode:openCodeModel=>decideOpenCode({command:'opencode',model:openCodeModel,prompt:input,execImpl})});
@@ -1415,6 +1424,10 @@ export async function runWorker(runDir,{accountRoot,execImpl=execCLI,headless=tr
     for(const key of ['input_tokens','cache_read_input_tokens','cache_creation_input_tokens','output_tokens'])modelUsage[key]+=usage[key]??0;
     state.model_usage[usage.via]=modelUsage;
    }
+   // A run that keeps going without finishing (Amazon 18549 spent 7M tokens over 54 steps) stops at a budget
+   // and waits on Needs help instead of using up the plan; worker.run_token_budget=0 turns this off.
+   const tokenBudget=Number(request.tokenBudget??setting('worker.run_token_budget',1500000))||0;
+   if(!submitted&&tokenBudget>0&&state.usage.input_tokens>tokenBudget){await event(`Stopped after ${Math.round(state.usage.input_tokens/1000)}k tokens without finishing the form (budget ${Math.round(tokenBudget/1000)}k). Nothing was submitted; finish it yourself or retry it.`,{status:'needs_human',phase:'human',token_budget_exceeded:true,submitted:false,questions:[],review:null});return;}
    // A human decision may describe an old snapshot while a SPA finishes rendering.
    // Read again without reloading, clicking or reusing an old control ID. Genuine
    // verification/credential boundaries on the current page and unchanged pages
@@ -1466,6 +1479,7 @@ export async function runWorker(runDir,{accountRoot,execImpl=execCLI,headless=tr
    history.push({action:action.action,control:control?.label});
    // He may have pressed the employer's Submit himself (or solved its CAPTCHA and the form went through); the success page is recorded, not waited on (lesson 454, Tesla 2976).
    const recordHisSubmit=async()=>{
+    if(applicationFieldsOpen(snap))return false;
     const confirmed=confirmationPageText(await page.locator('body').innerText({timeout:5000}).catch(()=>''));
     if(!confirmed)return false;
     await screenshot();const webpageEvidence={source:'webpage',url:page.url(),matched:confirmed,observedAt:new Date().toISOString(),by:'his_submit'};

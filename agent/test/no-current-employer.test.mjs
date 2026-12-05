@@ -3,8 +3,8 @@ import {currentEmployerAnswer,currentEmployerCorrection,currentEmployerFacts} fr
 import {approvedValue} from '../src/dashboard-worker.mjs';
 import {profileFact} from '../src/profile-facts.mjs';
 
-// His instruction (2026-10-23): no current employer. IGEL's open row and résumé parsers must not imply one.
-const profile={answers:{noCurrentEmployer:true},workHistory:[{company:'IGEL Technology',title:'Financial Analyst Intern',from:['6','2023'],to:null}]};
+// The applicant's instruction: no current employer. Example Systems's open row and résumé parsers must not imply one.
+const profile={answers:{noCurrentEmployer:true},workHistory:[{company:'Example Systems Inc',title:'Financial Analyst Intern',from:['6','2023'],to:null}]};
 const fill={action:'fill',fact:'currentEmployer'};
 
 test('current company and title stay blank when optional and are N/A when required',()=>{
@@ -28,8 +28,8 @@ test('employment questions say not employed',()=>{
  assert.equal(profileFact('Are you currently employed? If yes, may we speak to your present employer?',{...profile.answers,mayContactCurrentEmployer:'Yes'},{history:profile.workHistory,options:['Yes','No']}).value,'No');
 });
 
-test('old saved answers naming IGEL as his employer are overruled',()=>{
- const bank={'which company are you currently employed with?':{question:'Which company are you currently employed with?',answer:'IGEL Technology',approvedAt:'2026-10-01T00:00:00Z'}};
+test('old saved answers naming Example Systems as his employer are overruled',()=>{
+ const bank={'which company are you currently employed with?':{question:'Which company are you currently employed with?',answer:'Example Systems Inc',approvedAt:'2026-10-01T00:00:00Z'}};
  assert.equal(approvedValue({action:'fill',fact:'bank'},{label:'Which company are you currently employed with?',type:'text',required:true},profile,bank,new Map()),'N/A');
  assert.equal(profileFact('Are you currently employed? If yes, may we speak to your present employer?',profile.answers,{history:profile.workHistory,options:['Currently employed, you may contact my current employer','Currently employed, do not contact','Not currently employed']}).value,'Not currently employed');
 });

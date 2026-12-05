@@ -22,7 +22,7 @@ class Employer(BaseHTTPRequestHandler):
 employer=ThreadingHTTPServer(('127.0.0.1',0),Employer);threading.Thread(target=employer.serve_forever,daemon=True).start()
 profile={'resumePath':'private/resume.pdf','answers':{'fullName':'Fixture Applicant'},'policy':{}}
 (agent/'private/profile.json').write_text(json.dumps(profile));(agent/'private/resume.pdf').write_text('fixture resume')
-worker_module=(Path(__file__).resolve().parents[2]/'application-agent/src/dashboard-worker.mjs').as_uri()
+worker_module=(Path(__file__).resolve().parents[2]/'agent/src/dashboard-worker.mjs').as_uri()
 wrapper='''import {runWorker} from WORKER_MODULE;
 
 const execImpl=async(_command,_args,prompt)=>{const input=JSON.parse(prompt);const controls=input.page.frames.flatMap(f=>f.controls);const target=controls.find(c=>c.type==='text'&&!c.value)||controls.find(c=>c.type==='textarea'&&!c.value)||controls.find(c=>c.type==='submit');return{code:0,stderr:'',stdout:JSON.stringify({structured_output:{action:target.type==='text'?'fill':target.type==='textarea'?'ask':'review',control:target.id,fact:'fullName',message:''},usage:{input_tokens:1,output_tokens:1}})};};

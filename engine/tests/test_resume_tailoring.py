@@ -13,10 +13,10 @@ from jobagent.services import resume_doc, resume_review
 
 RESUME = {'name': 'ALEX RIVERA', 'contact': ['+1 (555) 555-0100', 'applicant@example.test', 'Springfield, CA, USA'], 'sections': [
     {'title': 'EDUCATION', 'kind': 'entries', 'style': 'education', 'entries': [
-        {'org': 'University of California - Santa Barbara', 'dates': 'August 2023 - June 2027', 'role': 'Bachelor of Science (BS), Mechanical Engineering',
+        {'org': 'Example State University', 'dates': 'August 2023 - June 2027', 'role': 'Bachelor of Science (BS), Mechanical Engineering',
          'location': '', 'bullets': ['Specialization in Dynamic Systems, Control, and Robotics']}]},
     {'title': 'PROFESSIONAL EXPERIENCE', 'kind': 'entries', 'style': 'experience', 'entries': [
-        {'org': 'Northrop Grumman', 'dates': 'June 2025 - August 2025', 'role': 'Mechanical Engineering Intern', 'location': 'Goleta, CA, USA',
+        {'org': 'Acme Aerospace', 'dates': 'June 2025 - August 2025', 'role': 'Mechanical Engineering Intern', 'location': 'Springfield, CA, USA',
          'bullets': ['Worked on tolerance analysis for legacy flight components and released new 2D GD&T drawings',
                      'Designed and conducted component and process experiments for assembly failure analysis, using regression and classification methods to identify the root causes and reduce production times and material costs']}]},
     {'title': 'SKILLS', 'kind': 'skills', 'lines': [{'label': 'Technical', 'text': 'SolidWorks, NX, GD&T, MSC Adams'}]}]}
@@ -32,7 +32,7 @@ def test_the_layout_matches_his_resume():
     name = runs['ALEX RIVERA']
     assert name[:2] == ('Times-Bold', 30) and abs(name[2] + resume_doc.width('ALEX RIVERA', 'Times-Bold', 30) / 2 - 306) < 0.01
     dates = runs['June 2025 - August 2025']
-    assert abs(dates[2] + resume_doc.width(dates[4], 'Times-Bold', 9) - 572) < 0.01 and runs['Northrop Grumman'][2] == 40
+    assert abs(dates[2] + resume_doc.width(dates[4], 'Times-Bold', 9) - 572) < 0.01 and runs['Acme Aerospace'][2] == 40
     assert runs['EDUCATION'][:4] == ('Times-Bold', 11, 40, 84.1 + 22.6) and plan['rules'][0] == pytest.approx((110.0, 111.0))
     assert runs['Mechanical Engineering Intern'][0] == 'Times-Italic'
     # Two-line bullets wrap inside the 40 pt right margin.

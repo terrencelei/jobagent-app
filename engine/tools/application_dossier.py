@@ -22,11 +22,11 @@ def main():
     item = next((row for row in queue['jobs'] if row['job_id'] == args.job_id), None)
     if item is None:
         parser.error('Job is not in the application queue; inspect its database history instead.')
-    coordination = ROOT.parent / 'application-agent/private/agent-coordination.md'
+    coordination = ROOT.parent / 'agent/private/agent-coordination.md'
     result = run_summary(item, directory / item['id'])
     # The same validated script used by the Approvals page supplies targeted
     # facts/draft proposals. No model call and no bulk answer-bank dump.
-    memory = ROOT.parent / 'application-agent/tools/answer-memory.mjs'
+    memory = ROOT.parent / 'agent/tools/answer-memory.mjs'
     node = shutil.which('node')
     if node and memory.is_file() and item.get('questions'):
         payload = {'action': 'suggest', 'items': [item], 'runDirectory': str(directory),

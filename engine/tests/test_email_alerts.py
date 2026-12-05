@@ -24,6 +24,14 @@ def session():
 
 
 @pytest.fixture(autouse=True)
+def student_mailbox(monkeypatch):
+    """The student's own mailbox (mailbox.py) answers from a stub: every message id the fake CLI returns is "in the inbox"."""
+    ids = [f'm{i}' for i in range(1, 10)]
+    monkeypatch.setattr(ea.mailbox, 'recent', lambda query, limit, skip=(), **kw: [
+        {'id': i, 'from': 'alerts@example.com', 'subject': 's', 'date': '2026-01-01T00:00+00:00', 'body': 'alert'} for i in ids if i not in skip])
+
+
+@pytest.fixture(autouse=True)
 def no_indeed_network(monkeypatch):
     """The Indeed lookup (discovery/leads.py) must answer from a stub, never the network."""
     import httpx
@@ -43,7 +51,7 @@ def fake_cli(emails, found):
     calls = []
     def run(args, **kw):
         calls.append((args, kw))
-        if 'mcp__claude_ai_Gmail__search_threads' in args:
+        if 'WebSearch' not in args:
             out = {'emails': emails}
         else:
             out = {'candidates': found.get(json.loads(json.dumps(kw['input'])), []), 'note': ''}
@@ -84,8 +92,8 @@ def test_postings_are_found_by_link_or_by_agent_and_checked(session, monkeypatch
         ('Acme Robotics', 'link', 'email_alert'), ('Archer', 'agent', 'greenhouse')]
     assert report['by_link'] == 1 and report['by_agent'] == 1 and report['skipped'] == 4
     assert report['not_found'][0]['company'] == 'Nowhere Inc'
-    gmail = [a for a, _ in run.calls if 'mcp__claude_ai_Gmail__search_threads' in a][0]
-    assert gmail[gmail.index('--tools') + 1] == ''  # Gmail reads only, no built-in tools
+    reading = [a for a, _ in run.calls if 'WebSearch' not in a][0]
+    assert reading[reading.index('--tools') + 1] == '' and '--allowedTools' not in reading  # the mail reader has no tools
     search = [a for a, _ in run.calls if 'WebSearch' in a][0]
     assert search[search.index('--tools') + 1] == 'WebSearch,WebFetch'
 
@@ -98,7 +106,8 @@ def test_each_email_is_handled_once(session, monkeypatch):
     assert 'm1' in ea.load_state()['processed_message_ids']
     _, report = ea.collect(session, run, FakeReader)
     assert report['emails'] == 0
-    assert '"m1"' in [kw['input'] for a, kw in run.calls if 'mcp__claude_ai_Gmail__search_threads' in a][-1]
+    second = [kw['input'] for a, kw in run.calls if 'WebSearch' not in a][-1]
+    assert '"message_id": "m1"' not in second  # an email already handled is not read again
 
 
 def test_agent_searches_are_capped_per_check(session, monkeypatch):
