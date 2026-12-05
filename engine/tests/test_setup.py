@@ -15,7 +15,7 @@ from jobagent.identity import GradTiming, grad_timing
 from jobagent.processing.eligibility import EligibilityEngine
 from jobagent.processing.location_prefs import location_fit, location_matches
 from jobagent.ui import setup_routes
-from jobagent.ui.setup_routes import AccountForm, SetupForm, read_resume, save_setup
+from jobagent.ui.setup_routes import SetupForm, read_resume, save_setup
 
 
 def form(**over):
@@ -182,28 +182,38 @@ def test_a_role_is_required():
 
 # ------------------------------------------------------------ account, Gmail, secrets
 
-def test_account_sign_in_stores_the_token_and_points_the_ai_at_the_gateway(monkeypatch):
-    monkeypatch.setenv('JOBAGENT_BACKEND_URL', 'https://backend.example')
-    seen = {}
-
-    def handler(request):
-        seen['url'] = str(request.url)
-        return httpx.Response(200, json={'token': 'ja_device_token'})
-    state = setup_routes.connect_account(AccountForm(email='jordan@example.edu', password='hunter22!x', mode='signup'),
-                                         client=httpx.Client(transport=httpx.MockTransport(handler)))
-    assert seen['url'] == 'https://backend.example/auth/signup' and state['connected'] and state['email'] == 'jordan@example.edu'
+def test_model_env_drops_api_keys_and_adds_the_site_password(monkeypatch):
     vault.put(vault.SITE_PASSWORD, 'employer-site-pass')
-    env = vault.model_env({'PATH': '/bin', 'ANTHROPIC_API_KEY': 'someone-elses'})
-    assert env['ANTHROPIC_BASE_URL'] == 'https://backend.example/llm' and env['ANTHROPIC_AUTH_TOKEN'] == 'ja_device_token'
-    assert 'ANTHROPIC_API_KEY' not in env and env['WORKDAY_PASSWORD'] == 'employer-site-pass'
+    env = vault.model_env({'PATH': '/bin', 'ANTHROPIC_API_KEY': 'k', 'ANTHROPIC_BASE_URL': 'http://x', 'OPENAI_API_KEY': 'k'})
+    assert env == {'PATH': '/bin', 'WORKDAY_PASSWORD': 'employer-site-pass'}
 
 
-def test_a_failed_sign_in_reports_the_backend_message():
-    from fastapi import HTTPException
-    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401, json={'detail': 'Wrong email or password'})))
-    with pytest.raises(HTTPException) as err:
-        setup_routes.connect_account(AccountForm(email='a@b.co', password='12345678'), client=client)
-    assert 'Wrong email or password' in str(err.value.detail) and not vault.get(vault.ACCOUNT_TOKEN)
+def test_ai_state_reports_each_provider_and_picks_the_first_connected(monkeypatch):
+    from jobagent import ai_connect
+    monkeypatch.setattr(ai_connect, 'find_cli', lambda name: None if name == 'agy' else f'/bin/{name}')
+    monkeypatch.setattr(ai_connect, '_signed_in', lambda key, cli: key == 'codex')
+    state = ai_connect.state()
+    rows = {r['key']: r for r in state['providers']}
+    assert rows['claude'] == {**rows['claude'], 'installed': True, 'connected': False}
+    assert rows['agy']['installed'] is False and not rows['agy']['connected']
+    assert state['chosen'] == 'codex' and state['ready']
+
+
+def test_choosing_an_ai_is_remembered_and_unknown_ones_are_refused(monkeypatch):
+    from jobagent import ai_connect
+    monkeypatch.setattr(ai_connect, 'find_cli', lambda name: f'/bin/{name}')
+    monkeypatch.setattr(ai_connect, '_signed_in', lambda key, cli: True)
+    monkeypatch.setattr('jobagent.services.application_runner.set_default_engine', lambda key: None)
+    assert ai_connect.choose('codex')['chosen'] == 'codex'
+    with pytest.raises(ValueError):
+        ai_connect.choose('gpt')
+
+
+def test_signing_in_to_a_missing_tool_explains_where_to_get_it(monkeypatch):
+    from jobagent import ai_connect
+    monkeypatch.setattr(ai_connect, 'find_cli', lambda name: None)
+    with pytest.raises(FileNotFoundError, match='not installed'):
+        ai_connect.start_login('claude')
 
 
 def test_gmail_connection_uses_pkce_and_keeps_the_refresh_token(install, monkeypatch):
@@ -257,4 +267,4 @@ def test_setup_state_api(install):
     from jobagent.ui import server
     body = TestClient(server.app).get('/api/setup').json()
     assert body['needed'] is True and body['draft']['search']['roles'] == []
-    assert 'Finance & banking' in body['catalog']['industries'] and body['account']['connected'] is False
+    assert 'Finance & banking' in body['catalog']['industries'] and body['ai']['ready'] in (True, False)

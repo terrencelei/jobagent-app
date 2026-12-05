@@ -3747,6 +3747,22 @@ class ApplicationRunner:
 _runner = None
 _singleton_lock = threading.Lock()
 
+# The model each AI starts on when the student picks it in Setup (the Applications page can change it later).
+DEFAULT_MODEL = {'claude': 'claude-sonnet-5-5', 'codex': 'gpt-5.6-terra', 'agy': ''}
+
+
+def set_default_engine(engine):
+    """Setup's "Connect your AI": the workers start on the AI the student signed in to."""
+    if engine not in DEFAULT_MODEL:
+        raise ValueError(f'Unknown AI: {engine}')
+    runner = get_runner()
+    with runner.lock:
+        runner.data['engine'] = engine
+        runner.data['model'] = DEFAULT_MODEL[engine]
+        runner.data['slots'] = [engine] * max(1, int(runner.data.get('parallelism') or 1))
+        runner._fit_slots()
+        runner._save()
+
 
 def get_runner():
     global _runner

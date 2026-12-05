@@ -166,18 +166,24 @@ function multi(path, options) {
 
 let connectNote = {};
 function renderConnect() {
-  const a = meta.account || {}, g = meta.gmail || {};
+  const ai = meta.ai || {}, g = meta.gmail || {};
   const note = k => connectNote[k] ? `<div class="note ${connectNote[k].ok ? 'good' : 'bad'}" role="status">${esc(connectNote[k].text)}</div>` : '';
-  return `${head('Step 10', 'Connect your accounts', 'Your JobAgent account runs the AI that reads postings and fills forms. The rest is optional but saves you steps.')}
+  return `${head('Step 10', 'Connect your accounts', 'Your own AI subscription reads postings and fills forms. The rest is optional but saves you steps.')}
     <div class="panel"><div class="card">
-      <h2><i class="fa-solid fa-user"></i> JobAgent account</h2>
-      ${a.connected ? `<div class="note good">Signed in as ${esc(a.email)}.</div>` : `
-      <div class="fields">
-        <label>Email<input type="email" id="acctEmail" value="${esc(state.about.email)}" autocomplete="username"></label>
-        <label>Password<input type="password" id="acctPassword" autocomplete="current-password" minlength="8"></label>
-      </div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn dark" data-account="signup">Create account</button><button type="button" class="btn" data-account="login">Sign in</button></div>`}
-      ${note('account')}
+      <h2><i class="fa-solid fa-robot"></i> Your AI</h2>
+      <span class="lede" style="font-size:13px">Sign in to the AI subscription you already pay for. JobAgent runs on it, so there is nothing extra to buy and no API key to paste. You sign in on the provider’s own page; JobAgent never sees your password.</span>
+      <div class="ai-list" style="display:grid;gap:10px;margin:12px 0">${(ai.providers || []).map(p => `
+        <div class="note ${p.connected ? 'good' : ''}" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between">
+          <span><strong>${esc(p.label)}</strong><br><small>${esc(p.plan)}</small></span>
+          <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            ${p.connected ? `<span>Signed in</span>${ai.chosen === p.key ? '<strong>Using this one</strong>' : `<button type="button" class="btn" data-ai-choose="${p.key}">Use this one</button>`}`
+              : p.installed ? `<button type="button" class="btn dark" data-ai-login="${p.key}">Sign in</button>`
+              : `<a class="btn" href="${esc(p.install_url)}" target="_blank" rel="noopener">Install first</a>`}
+          </span>
+        </div>`).join('')}</div>
+      ${ai.ready ? `<div class="note good">JobAgent will use ${esc((ai.providers.find(p => p.key === ai.chosen) || {}).label || 'your AI')}. Connect more than one and it switches to another when a plan runs out.</div>` : '<div class="note">Sign in to at least one to continue. Not sure which? Use the one you chat with most.</div>'}
+      <div><button type="button" class="btn" id="refreshAi">Check again</button></div>
+      ${note('ai')}
     </div></div>
     <div class="panel tan"><div class="card">
       <h2><i class="fa-solid fa-key"></i> Password for employer sites</h2>
@@ -204,13 +210,31 @@ async function postJSON(url, body) {
 }
 
 function bindConnect() {
-  document.querySelectorAll('[data-account]').forEach(b => b.addEventListener('click', async () => {
+  const refreshAi = async () => { meta.ai = await fetch('/api/setup/ai').then(r => r.json()); };
+  document.querySelectorAll('[data-ai-login]').forEach(b => b.addEventListener('click', async () => {
     try {
-      meta.account = await postJSON('/api/setup/account', {email: $('acctEmail').value, password: $('acctPassword').value, mode: b.dataset.account});
-      connectNote.account = {ok: true, text: b.dataset.account === 'signup' ? 'Account created.' : 'Signed in.'};
-    } catch (err) { connectNote.account = {ok: false, text: err.message}; }
+      await postJSON('/api/setup/ai/login', {provider: b.dataset.aiLogin});
+      connectNote.ai = {ok: true, text: 'Finish signing in on the page that opened (or in the terminal window), then press Check again.'};
+      // Watch for the sign-in to complete for a few minutes.
+      const until = Date.now() + 5 * 60 * 1000;
+      const poll = setInterval(async () => {
+        try { await refreshAi(); } catch (e) {}
+        if ((meta.ai.providers.find(p => p.key === b.dataset.aiLogin) || {}).connected || Date.now() > until) {
+          clearInterval(poll);
+          if (meta.ai.ready && !meta.ai.providers.some(p => p.key === meta.ai.chosen && p.connected)) await postJSON('/api/setup/ai/choose', {provider: b.dataset.aiLogin});
+          if (meta.ai.ready && !meta.ai.chosen) await postJSON('/api/setup/ai/choose', {provider: b.dataset.aiLogin});
+          await refreshAi(); connectNote.ai = {ok: true, text: 'Signed in.'}; render();
+        }
+      }, 3000);
+    } catch (err) { connectNote.ai = {ok: false, text: err.message}; }
     render();
   }));
+  document.querySelectorAll('[data-ai-choose]').forEach(b => b.addEventListener('click', async () => {
+    try { meta.ai = await postJSON('/api/setup/ai/choose', {provider: b.dataset.aiChoose}); connectNote.ai = {ok: true, text: 'Saved.'}; }
+    catch (err) { connectNote.ai = {ok: false, text: err.message}; }
+    render();
+  }));
+  $('refreshAi')?.addEventListener('click', async () => { try { await refreshAi(); connectNote.ai = null; } catch (e) {} render(); });
   $('saveSitePassword')?.addEventListener('click', async () => {
     try { await postJSON('/api/setup/site-password', {password: $('sitePassword').value}); meta.site_password_saved = true; connectNote.site = {ok: true, text: 'Saved to your credential store.'}; }
     catch (err) { connectNote.site = {ok: false, text: err.message}; }
@@ -274,7 +298,7 @@ function renderReview() {
       <div class="card"><h2>Education</h2>${dl([['School', s.education.institution], ['Majors', s.education.majors.join(', ')], ['Graduation', monthLabel(s.education.graduation)], ['GPA', s.education.gpa]])}</div>
       <div class="card"><h2>Experience</h2>${dl([['Roles', s.experience.map(r => r.company).join(', ') || 'None'], ['Projects', s.projects.map(p => p.name).join(', ') || 'None'], ['Skills', [...s.skills.technical, ...s.skills.other].length + ' listed']])}</div>
       <div class="card"><h2>Search</h2>${dl([['Roles', s.search.roles.join(', ')], ['Industries', s.search.industries.join(', ') || 'Any'], ['Kind', {"full-time": 'Full-time', internships: 'Internships', both: 'Full-time and internships'}[s.search.role_type]], ['Start', s.search.start_date], ['Minimum', s.search.min_salary ? '$' + Number(s.search.min_salary).toLocaleString() : 'None'], ['Places', (s.search.locations.join(', ') || 'Anywhere in the US') + (s.search.location_strict ? ' (only)' : '')], ['Eligibility', auth]])}</div>
-      <div class="card"><h2>Sources</h2>${dl([['Boards', on.join(', ') || 'None'], ['Account', meta.account?.connected ? meta.account.email : 'Not connected'], ['Gmail', meta.gmail?.connected ? 'Connected' : 'Not connected']])}</div>
+      <div class="card"><h2>Sources</h2>${dl([['Boards', on.join(', ') || 'None'], ['AI', (meta.ai?.providers || []).find(p => p.key === meta.ai?.chosen)?.label || 'Not connected'], ['Gmail', meta.gmail?.connected ? 'Connected' : 'Not connected']])}</div>
     </div></div>
     <div id="saveNote" class="note bad hidden" role="alert"></div>`}
     ${finished ? `<div class="panel"><div class="card"><h2>All set</h2><ul class="done-list">${finished.steps.map(t => `<li><i class="fa-solid fa-circle-check"></i>${esc(t)}</li>`).join('')}</ul>

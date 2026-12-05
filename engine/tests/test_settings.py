@@ -45,9 +45,9 @@ def test_yaml_backed_settings_override_the_config_files():
 
 def test_application_agent_fallbacks_match_the_registry():
     """The Node side falls back to its own defaults when JobAgent is absent; they must agree."""
-    root = Path.home() / 'application-agent'
+    root = Path(__file__).resolve().parents[2] / 'agent'
     if not root.exists():
-        pytest.skip('application-agent not installed alongside')
+        pytest.skip('application agent not installed alongside')
     code = '\n'.join(p.read_text() for p in list((root / 'src').glob('*.mjs')) + list((root / 'tools').glob('*.mjs')))
     found = dict(re.findall(r"setting\('([\w.]+)',\s*([\d.]+|true|false)\)", code))
     agent_keys = {s.key for s in settings.REGISTRY if s.used_by == 'application-agent'}

@@ -13,17 +13,22 @@ working and living your life while it applies.
 | [`engine/`](engine/)   | The local engine and dashboard (Python, FastAPI): discovery, eligibility and fit ranking, the application queue, and **Setup**, which turns a student's major, target roles, industries and places into their search. |
 | [`agent/`](agent/)     | The application agent (Node, Playwright) that fills in employer application forms. |
 | [`desktop/`](desktop/) | The desktop app (Electron, macOS and Windows): runs the engine quietly in the background with a tray icon, launch at login and notifications. |
-| [`backend/`](backend/) | The hosted service: accounts, Stripe subscriptions, and the AI gateway the app's model calls go through, so students never need an AI key of their own. |
+| [`backend/`](backend/) | Optional hosted service (accounts, Stripe, an AI gateway). **Not used by the app:** each student connects their own AI subscription instead. |
 
 ```
  desktop app ──starts──▶ engine (localhost) ──runs──▶ application agent (browser)
                               │                               │
-                              └──── model calls (Claude) ─────┴──▶ backend /llm ──▶ Anthropic API
-                                                                    (account token, subscription, usage)
+                              └─ model calls ─▶ the student's own Claude / Codex / agy CLI,
+                                                signed in to their subscription
 ```
 
+**Bring your own AI.** Setup's "Your AI" card signs the student in to the subscription they already pay for
+(Claude, ChatGPT/Codex or Google/Antigravity) through that tool's own browser login. JobAgent never sees the
+password or token, strips stray API keys from every model call, and moves to another connected AI when a plan
+runs out. Install at least one of the tools first (links shown in Setup).
+
 Everything a student enters stays on their computer: profile and search in a per-user folder, and
-secrets (account token, employer-site password, Gmail token) in the operating system's credential store.
+secrets (employer-site password, Gmail token, the chosen AI) in the operating system's credential store.
 
 ## Run it locally
 
@@ -35,14 +40,9 @@ JOBAGENT_HOME=~/JobAgentDev .venv/bin/jobagent serve
 # application agent
 cd agent && npm ci && npx playwright install chromium
 
-# backend (accounts, billing, AI gateway) — see backend/README.md for the environment
-cd backend && python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]" && .venv/bin/uvicorn app.main:app --port 8030
-
 # desktop app
 cd desktop && npm ci && npm start
 ```
-
-Point the engine at a local backend with `JOBAGENT_BACKEND_URL=http://127.0.0.1:8030`.
 
 ## Tests
 
@@ -52,7 +52,7 @@ Each part has its own suite (`python -m pytest -q` in `engine/` and `backend/`, 
 ## Status
 
 Working: Setup for any major, the generated search, ranking with location and dream-company preferences,
-the application agent, the backend's accounts, billing and AI gateway, and the desktop shell.
+the application agent, sign-in with the student's own AI subscription, and the desktop shell.
 Next: bundling Python and the agent into signed installers, moving the agent's private folder into the
 per-user data folder, employer packs for more industries, and a private beta.
 

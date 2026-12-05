@@ -2,7 +2,7 @@
 
 A fresh install (no setup record and no postings yet) opens /setup instead of the dashboard. The page
 collects who the student is, their education and experience, the roles, industries and places they want,
-work eligibility, which job sources to read, and connects their JobAgent account, a password for employer
+work eligibility, which job sources to read, and connects the AI subscription they already use, a password for employer
 sites and (optionally) Gmail. Finish writes:
 
 - config/profile.yaml: the candidate profile every rule and score reads (identity.py, eligibility, scorer);
@@ -12,7 +12,7 @@ sites and (optionally) Gmail. Finish writes:
 - the application agent's private/profile.json, when that agent is installed;
 - the candidate facts in the database, and data/setup.json to record that setup is done.
 
-Secrets (account token, site password, Gmail refresh token) go to the operating system's credential store
+Secrets (site password, Gmail refresh token) go to the operating system's credential store
 (vault.py), never to these files. Every file Setup replaces is first copied to data/backups/setup-<time>/.
 Running Setup again (sidebar -> Setup) starts from the saved answers, so it doubles as a guided edit.
 """
@@ -35,7 +35,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .. import search_profile, vault
+from .. import ai_connect, search_profile, vault
 from ..config import DEFAULT_CONFIG_DIR, config_path, get_settings
 
 router = APIRouter()
@@ -517,31 +517,12 @@ def save_setup(form: SetupForm, run_after=True) -> dict:
 
 # ---------------------------------------------------------------- account, site password, Gmail
 
-class AccountForm(BaseModel):
-    email: str = Field(min_length=3, max_length=200)
-    password: str = Field(min_length=8, max_length=200)
-    mode: Literal['login', 'signup'] = 'login'
+class AIForm(BaseModel):
+    provider: Literal['claude', 'codex', 'agy']
 
 
-def account_state() -> dict:
-    return {'connected': bool(vault.get(vault.ACCOUNT_TOKEN)), 'email': vault.get(vault.ACCOUNT_EMAIL) or '',
-            'backend': vault.backend_url()}
-
-
-def connect_account(form: AccountForm, client: Optional[httpx.Client] = None) -> dict:
-    """Sign in to (or create) the student's JobAgent account; the device token goes to the credential store."""
-    client = client or httpx.Client(timeout=20)
-    try:
-        res = client.post(f'{vault.backend_url()}/auth/{form.mode}', json={'email': form.email, 'password': form.password})
-    except httpx.HTTPError:
-        raise HTTPException(502, 'Could not reach JobAgent. Check your internet connection and try again.')
-    body = res.json() if res.headers.get('content-type', '').startswith('application/json') else {}
-    if res.status_code >= 400 or not body.get('token'):
-        detail = body.get('detail') or (body.get('error') or {}).get('message') or 'Sign-in failed'
-        raise HTTPException(400 if res.status_code < 500 else 502, detail)
-    vault.put(vault.ACCOUNT_TOKEN, body['token'])
-    vault.put(vault.ACCOUNT_EMAIL, form.email)
-    return account_state()
+def ai_state() -> dict:
+    return ai_connect.state()
 
 
 class SitePassword(BaseModel):
@@ -650,7 +631,7 @@ def setup_state():
     needed = setup_needed()
     return {'needed': needed, 'record': setup_record(), 'draft': _blank_draft() if needed else current_draft(),
             'catalog': _catalog(), 'agent_installed': _agent_dir().is_dir(), 'resume_uploaded': _uploaded_resume().is_file(),
-            'account': account_state(), 'site_password_saved': bool(vault.get(vault.SITE_PASSWORD)),
+            'ai': ai_state(), 'site_password_saved': bool(vault.get(vault.SITE_PASSWORD)),
             'gmail': {'available': bool(google_client()), 'connected': bool(vault.get(vault.GMAIL_REFRESH))}}
 
 
@@ -671,9 +652,23 @@ async def setup_resume(request: Request):
     return {'ok': True, 'found': found}
 
 
-@router.post('/api/setup/account')
-def setup_account(form: AccountForm):
-    return connect_account(form)
+@router.get('/api/setup/ai')
+def setup_ai():
+    return ai_state()
+
+
+@router.post('/api/setup/ai/login')
+def setup_ai_login(form: AIForm):
+    """Open the chosen AI's own sign-in in the student's browser; the page polls /api/setup/ai."""
+    try:
+        return ai_connect.start_login(form.provider)
+    except (FileNotFoundError, RuntimeError) as err:
+        raise HTTPException(400, str(err))
+
+
+@router.post('/api/setup/ai/choose')
+def setup_ai_choose(form: AIForm):
+    return ai_connect.choose(form.provider)
 
 
 @router.post('/api/setup/site-password')

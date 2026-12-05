@@ -18,7 +18,7 @@ python -m pytest -q
 | `config/defaults/` | Shipped defaults: ranking weights, a placeholder profile and search, employer packs by industry. |
 | `$JOBAGENT_HOME/config/` | The student's own `profile.yaml`, `tracks.yaml`, `ranking.yaml`, `search.yaml`, written by Setup. |
 | `$JOBAGENT_HOME/data/` | Database, settings, backups and logs. |
-| OS credential store | Account token, employer-site password and Gmail refresh token (`src/jobagent/vault.py`, via `keyring`). |
+| OS credential store | Chosen AI, employer-site password and Gmail refresh token (`src/jobagent/vault.py`, via `keyring`). |
 
 `JOBAGENT_HOME` defaults to this folder; the desktop app sets it to a per-user folder.
 
@@ -35,7 +35,6 @@ Graduation-year rules, file names and model prompts come from the profile (`src/
 |----------|---------|
 | `JOBAGENT_HOME` / `JOBAGENT_CONFIG_DIR` / `JOBAGENT_DATA_DIR` | Where the student's files live. |
 | `JOBAGENT_SERVER_PORT` | Port for `jobagent serve` (default 8000). |
-| `JOBAGENT_BACKEND_URL` | The hosted JobAgent service (accounts, AI gateway). |
 | `JOBAGENT_APPLICATION_AGENT_DIR` | The application agent (default `../agent`). |
 | `JOBAGENT_GOOGLE_CLIENT_ID` / `_SECRET` | JobAgent's Google OAuth "Desktop app" client for the Gmail connection. |
 | `JOBAGENT_VAULT=file` | Keep secrets in the data folder instead of the OS credential store (tests, headless machines). |

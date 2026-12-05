@@ -77,7 +77,7 @@ Still missing:
 - Bundling steps above (download scripts, `extraResources`, per-arch handling for the universal dmg).
 - Code signing and notarization (Apple Developer ID, Windows Authenticode); unsigned builds trip
   Gatekeeper/SmartScreen.
-- Auto-update (electron-updater + a release feed) and the subscription/account sign-in from `backend/`.
+- Auto-update (electron-updater + a release feed).
 - Real icons (the current ones are placeholders) and a `.ico`/`.icns` check at multiple sizes.
 - Engine data location: packaged builds should point the engine's data/config dirs at `<userData>`
   rather than inside the read-only app bundle.
