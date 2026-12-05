@@ -381,6 +381,32 @@ def reconcile_applications(
             console.print(f"  {u['company']} — {u['title'] or '(no title)'}")
 
 
+@app.command(name="sync-outcomes")
+def sync_outcomes(
+    days: int = typer.Option(30, "--days", help="How far back to read replies"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Report without changing anything"),
+):
+    """Record rejections from employer reply emails; list interviews and unclear ones for review.
+
+    Reads the mailbox read-only with your own Google sign-in. A rejection is recorded only when the email
+    names the posting's title, or he applied to that employer once. Interview invitations are
+    never recorded automatically.
+    """
+    from .services.outcome_sync import run_outcome_sync
+
+    init_db()
+    report = run_outcome_sync(days=days, apply=not dry_run)
+    verb = "Would record" if dry_run else "Recorded"
+    console.print(f"[bold green]{verb} {len(report['recorded'])} rejection(s).[/bold green]")
+    for r in report["recorded"]:
+        console.print(f"  #{r['job_id']:<5} {r['company']} — {r['title']}  [dim]({r['date']}, by {r['matched_by']})[/dim]")
+    if report["review"]:
+        console.print(f"[cyan]{len(report['review'])} reply(ies) need your confirmation:[/cyan]")
+        for r in report["review"]:
+            who = f"#{r['job_id']} {r['company']} — {r['title']}" if r.get("job_id") else r["sender"]
+            console.print(f"  [bold]{r['kind']}[/bold] {r['date']} {who}: {r['subject']}  [dim]({r['reason']})[/dim]")
+
+
 @app.command()
 def applied(
     identifier: str = typer.Argument(..., help="Job ID or Job URL"),

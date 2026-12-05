@@ -16,6 +16,7 @@ from typing import Optional
 SERVICE = 'JobAgent'
 SITE_PASSWORD = 'site-password'
 GMAIL_REFRESH = 'gmail-refresh-token'
+GOOGLE_CLIENT = 'google-oauth-client'  # the student's own Google Cloud OAuth client (JSON: client_id, client_secret)
 
 def _fallback_path() -> Path:
     from .config import get_settings

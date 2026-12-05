@@ -7,9 +7,7 @@ his background and says whether the day-to-day work fits. The verdict is stored 
 description hash it was made for, so a changed posting is read again.
 """
 import json
-import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -20,7 +18,7 @@ from ..db.models import Job
 from ..db.repository import get_db_session
 from ..processing.tracks import active_track, get_track, per_track, with_track
 from ..settings import model_id, setting
-from .. import vault
+from .. import ai_connect, vault
 
 SCHEMA = {'type': 'object', 'additionalProperties': False, 'properties': {
     'fit': {'type': 'boolean'},
@@ -116,12 +114,7 @@ def posting_prompt(job, summary, examples=()):
     return f'Candidate:\n{summary}{taught}\n\nPosting (JSON):\n{json.dumps(posting, ensure_ascii=False)}'
 
 
-def _cli(name):
-    found = shutil.which(name)
-    if found:
-        return found
-    return next((str(p) for p in [Path.home() / '.local/bin' / name, Path('/opt/homebrew/bin') / name, Path('/usr/local/bin') / name]
-                 if p.is_file() and os.access(p, os.X_OK)), None)
+_cli = ai_connect.find_cli
 
 
 def _env():

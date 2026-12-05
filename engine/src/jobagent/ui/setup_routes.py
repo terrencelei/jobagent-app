@@ -32,10 +32,11 @@ from urllib.parse import urlencode
 import httpx
 import yaml
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .. import ai_connect, search_profile, vault
+from .. import ai_connect, resume_profile, search_profile, vault
 from ..config import DEFAULT_CONFIG_DIR, config_path, get_settings
 
 router = APIRouter()
@@ -563,17 +564,43 @@ _pending_gmail: dict = {}
 
 
 def google_client() -> Optional[dict]:
-    """JobAgent's Google OAuth client (type "Desktop app"): env vars, or a client file shipped with the app."""
+    """The student's own Google OAuth client (type "Desktop app"), saved from Setup. JOBAGENT_GOOGLE_CLIENT_ID/_SECRET
+    or a google_oauth_client.json in the config folder also work, for a build that ships its own client."""
     import os
+    try:
+        saved = json.loads(vault.get(vault.GOOGLE_CLIENT) or '')
+        if saved.get('client_id'):
+            return saved
+    except ValueError:
+        pass
     cid = os.environ.get('JOBAGENT_GOOGLE_CLIENT_ID')
     if cid:
         return {'client_id': cid, 'client_secret': os.environ.get('JOBAGENT_GOOGLE_CLIENT_SECRET', '')}
-    path = config_path('google_oauth_client.json', _config_dir())
     try:
-        raw = json.loads(path.read_text())
-        return raw.get('installed') or raw.get('web') or raw
+        return _unwrap_google_client(json.loads(config_path('google_oauth_client.json', _config_dir()).read_text()))
     except (OSError, ValueError):
         return None
+
+
+def _unwrap_google_client(raw: dict) -> dict:
+    """client_id / client_secret from Google's downloaded JSON ({"installed": {...}}) or a bare object."""
+    raw = raw.get('installed') or raw.get('web') or raw
+    return {'client_id': str(raw.get('client_id', '')).strip(), 'client_secret': str(raw.get('client_secret', '')).strip()}
+
+
+class GoogleClientForm(BaseModel):
+    client_id: str = Field(default='', max_length=300)
+    client_secret: str = Field(default='', max_length=300)
+    client_json: str = Field(default='', max_length=5000)  # the whole client_secret.json Google offers to download
+
+    def parsed(self) -> dict:
+        if self.client_json.strip():
+            try:
+                raw = json.loads(self.client_json)
+            except ValueError:
+                raise HTTPException(400, 'That is not the JSON file from Google Cloud. Paste the whole file, or fill in the two boxes.')
+            return _unwrap_google_client(raw)
+        return {'client_id': self.client_id.strip(), 'client_secret': self.client_secret.strip()}
 
 
 def gmail_auth_url(redirect_uri: str) -> str:
@@ -621,11 +648,18 @@ def finish_gmail(code: str, state: str, client: Optional[httpx.Client] = None) -
 
 # ---------------------------------------------------------------- resume reading
 
-def read_resume(pdf: bytes) -> dict:
-    """Contact details found in a resume PDF, to pre-fill the first step. Nothing else is guessed."""
+def resume_text(pdf: bytes, pages: int = 3) -> str:
     import io
     from pypdf import PdfReader
-    text = '\n'.join((page.extract_text() or '') for page in PdfReader(io.BytesIO(pdf)).pages[:2])
+    return '\n'.join((page.extract_text() or '') for page in PdfReader(io.BytesIO(pdf)).pages[:pages])
+
+
+def read_resume(pdf: bytes) -> dict:
+    """Contact details found in a resume PDF by pattern: the fallback when no AI is connected yet."""
+    return contacts_in(resume_text(pdf, 2))
+
+
+def contacts_in(text: str) -> dict:
     lines = [l.strip() for l in text.splitlines() if l.strip()]
     found = {}
     if m := re.search(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+', text):
@@ -674,11 +708,33 @@ async def setup_resume(request: Request):
     path = _uploaded_resume()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
+    return await run_in_threadpool(_read_stored_resume)
+
+
+@router.post('/api/setup/resume/read')
+async def setup_resume_read():
+    """Read the saved resume again (after the student connects their AI, say)."""
+    if not _uploaded_resume().is_file():
+        raise HTTPException(404, 'Upload your resume first.')
+    return await run_in_threadpool(_read_stored_resume)
+
+
+def _read_stored_resume() -> dict:
+    """What the resume says: the whole profile through the student's AI when one answers, else contact details."""
     try:
-        found = read_resume(body)
+        text = resume_text(_uploaded_resume().read_bytes())
     except Exception:
-        found = {}
-    return {'ok': True, 'found': found}
+        text = ''
+    out = {'ok': True, 'found': contacts_in(text), 'profile': None, 'gaps': [], 'ai': False}
+    try:
+        out['profile'], out['gaps'] = resume_profile.from_resume_text(text)
+        out['ai'] = True
+    except ai_connect.NoAI:
+        pass
+    except RuntimeError as err:
+        out['ai'] = True
+        out['ai_error'] = str(err)[:200]
+    return out
 
 
 @router.get('/api/setup/ai')
@@ -704,6 +760,16 @@ def setup_ai_choose(form: AIForm):
 def setup_site_password(form: SitePassword):
     vault.put(vault.SITE_PASSWORD, form.password)
     return {'ok': True}
+
+
+@router.post('/api/setup/gmail/client')
+def setup_gmail_client(form: GoogleClientForm):
+    """Save the student's own Google OAuth client; Connect Gmail then signs in to their own Google account with it."""
+    client = form.parsed()
+    if not client['client_id'].endswith('.apps.googleusercontent.com'):
+        raise HTTPException(400, 'A Google client ID ends in .apps.googleusercontent.com. Copy it from Google Cloud, APIs & Services, Credentials.')
+    vault.put(vault.GOOGLE_CLIENT, json.dumps(client))
+    return {'available': True, 'connected': bool(vault.get(vault.GMAIL_REFRESH))}
 
 
 @router.post('/api/setup/gmail/start')

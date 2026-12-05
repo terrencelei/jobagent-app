@@ -110,7 +110,10 @@ def read(message_id: str, token: Optional[str] = None, limit: int = 20000) -> di
 
 
 def recent(query: str, limit: int = 20, body_chars: int = 6000, skip=()) -> List[dict]:
-    """Messages matching a Gmail search, oldest first, with their text (ids in `skip` are left out)."""
+    """Messages matching a Gmail search, oldest first, with their text. Ids in `skip` are dropped from the id list
+    before anything is fetched, so mail already handled costs no requests."""
     token = access_token()
-    rows = [r for r in search(query, limit + len(skip), token) if r['id'] not in set(skip)][:limit]
-    return [read(r['id'], token, body_chars) for r in sorted(rows, key=lambda r: r['date'])]
+    handled = set(skip)
+    found = _fetch(f"{API}/messages?{urllib.parse.urlencode({'q': query, 'maxResults': min(limit + len(handled), 100)})}", token=token)
+    ids = [row['id'] for row in found.get('messages', []) if row['id'] not in handled][:limit]
+    return sorted((read(i, token, body_chars) for i in ids), key=lambda m: m['date'])

@@ -187,6 +187,10 @@ class RefreshScheduler:
         from ..settings import setting
         self.scheduler.add_job(run_email_alerts_task, 'interval', minutes=setting('email.scan_interval_minutes'), id='email_alerts',
                                name='Postings from job-alert emails', replace_existing=True, max_instances=1, coalesce=True)
+        from .outcome_sync import run_outcome_sync_task
+        self.scheduler.add_job(run_outcome_sync_task, 'interval', minutes=60, id='outcome_sync',
+                               name='Record rejections from employer replies', replace_existing=True,
+                               max_instances=1, coalesce=True)
         from .watch import run_watch_scan
         self.scheduler.add_job(run_watch_scan, 'interval', minutes=15, id='company_watches',
                                name='Watch selected companies and email new eligible roles', replace_existing=True)

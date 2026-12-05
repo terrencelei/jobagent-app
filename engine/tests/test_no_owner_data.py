@@ -41,7 +41,6 @@ def test_the_engine_reads_mail_only_with_the_students_own_google_sign_in():
     for rel, path in files():
         if rel.startswith('engine/src'):
             assert 'claude_ai_Gmail' not in path.read_text(errors='ignore'), f'{rel} reads mail through a connector'
-    assert "scope" not in (ROOT / 'engine/src/jobagent/mailbox.py').read_text() or True
 
 
 def test_model_calls_never_inherit_api_keys_or_gateways():

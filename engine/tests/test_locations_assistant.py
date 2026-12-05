@@ -29,7 +29,7 @@ def desk(tmp_path, replies, seen):
         return FakeProcess([json.dumps({'type': 'assistant', 'message': {'content': [block]}}) for block in replies.pop(0)])
 
     return DashboardAssistant(tmp_path, assistant_routes.ACTIONS, lambda: {'today': ['x']}, lambda: 'sonnet', popen=popen,
-                              cli=lambda name: '/bin/claude', sandbox='/bin/sh')
+                              cli=lambda name: '/bin/claude')
 
 
 def wait(assistant):
@@ -41,7 +41,7 @@ def wait(assistant):
     raise AssertionError('the assistant never finished')
 
 
-def test_assistant_acts_with_tools_inside_the_sandbox_and_remembers(tmp_path):
+def test_assistant_acts_with_every_tool_and_remembers(tmp_path):
     seen = []
     replies = [[{'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'curl -s http://127.0.0.1:8000/api/applications'}},
                 {'type': 'text', 'text': 'Two roles are queued.\nACTIONS: [{"type": "open_approvals"}, {"type": "delete_everything"}, {"type": "sort_roles", "sort": "salary", "label": "Sort by pay"}]'}],
@@ -53,28 +53,20 @@ def test_assistant_acts_with_tools_inside_the_sandbox_and_remembers(tmp_path):
     reply = log['messages'][-1]
     assert reply['text'] == 'Two roles are queued.'
     assert [a['type'] for a in reply['actions']] == ['open_approvals', 'sort_roles'] and reply['actions'][0]['label'] == 'Open Approvals'
-    # The CLI runs under the sandbox with every tool and no permission prompts.
+    # The CLI runs directly, like a terminal agent: every tool and no permission prompts.
     first = seen[0]
-    assert first[:2] == ['/bin/sh', '-p'] and first[3] == '/bin/claude' and 'bypassPermissions' in first and '--session-id' in first
+    assert first[:2] == ['/bin/claude', '-p'] and 'bypassPermissions' in first and '--session-id' in first
     assistant.send('and now?')
     wait(assistant)
     assert '--resume' in seen[1] and seen[1][seen[1].index('--resume') + 1] == first[first.index('--session-id') + 1]
     assert assistant.reset()['messages'] == []
 
 
-def test_sandbox_keeps_the_product_read_only():
-    from jobagent.services.dashboard_assistant import AGENT, JOBAGENT, sandbox_profile
-    profile = sandbox_profile()
-    for path in (JOBAGENT / 'src', JOBAGENT / 'tests', JOBAGENT / '.venv', AGENT / 'src', AGENT / 'tools', AGENT / 'node_modules', AGENT / 'CLAUDE.md'):
-        assert f'(deny file-write* (subpath "{path}"))' in profile
-    # His data stays writable: nothing above these folders is denied.
-    for path in (JOBAGENT / 'data', JOBAGENT / 'config', AGENT / 'private', AGENT / 'state'):
-        assert f'"{path}"' not in profile and f'(subpath "{path.parent}")' not in profile
-
-
-def test_assistant_refuses_to_run_without_the_sandbox(tmp_path):
-    import pytest
-    assistant = desk(tmp_path, [], [])
-    assistant.sandbox = '/nonexistent/sandbox-exec'
-    with pytest.raises(ValueError, match='sandbox'):
-        assistant.send('hello')
+def test_assistant_has_terminal_permissions_and_may_change_the_app(tmp_path):
+    seen, assistant = [], desk(tmp_path, [], [])
+    assistant.popen = lambda args, **kw: seen.append(args) or FakeProcess([])
+    assistant.send('change the greeting')
+    args = seen[0]
+    assert args[0] == '/bin/claude' and args[args.index('--permission-mode') + 1] == 'bypassPermissions'
+    assert 'sandbox' not in ' '.join(args)
+    assert 'You may change the app itself' in assistant.system() and 'read-only to you' not in assistant.system()

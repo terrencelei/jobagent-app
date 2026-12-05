@@ -118,3 +118,55 @@ def _open_terminal(argv: list):
 def _quote(text: str) -> str:
     import shlex
     return shlex.quote(text).replace('\\', '\\\\').replace('"', '\\"')
+
+
+class NoAI(RuntimeError):
+    """None of the supported AI tools is installed."""
+
+
+def _structured(res):
+    import json
+    try:
+        data = json.loads(res.stdout or 'null') if res.returncode == 0 else None
+    except ValueError:
+        return None
+    return data.get('structured_output') if isinstance(data, dict) and not data.get('is_error') else None
+
+
+def ask_json(prompt: str, schema: dict, system: str = '', timeout: int = 120, run=subprocess.run) -> dict:
+    """One tool-free question to the student's own AI, answered as JSON matching `schema`.
+
+    Tries the AI they chose first, then the others. Raises NoAI when none is installed, RuntimeError when none answers."""
+    import json
+    import tempfile
+    full = f'{system}\n\n{prompt}' if system else prompt
+    schema_text, env = json.dumps(schema), vault.model_env()
+    errors = []
+    for key in dict.fromkeys([chosen(), *ORDER]):
+        cli = find_cli(PROVIDERS[key]['binary']) if key in PROVIDERS else None
+        if not cli:
+            continue
+        with tempfile.TemporaryDirectory(prefix='jobagent-ask-') as directory:
+            try:
+                if key == 'claude':
+                    args = [cli, '-p', '--output-format', 'json', '--json-schema', schema_text, '--tools', '', '--strict-mcp-config',
+                            '--setting-sources', '', '--no-session-persistence', *(['--system-prompt', system] if system else [])]
+                    answer = _structured(run(args, input=prompt, text=True, capture_output=True, env=env, cwd=directory, timeout=timeout))
+                elif key == 'codex':
+                    schema_file, out = Path(directory) / 'schema.json', Path(directory) / 'out.json'
+                    schema_file.write_text(schema_text)
+                    args = [cli, 'exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--sandbox', 'read-only',
+                            '--disable', 'shell_tool', '--output-schema', str(schema_file), '-o', str(out), '-C', directory, '-']
+                    res = run(args, input=full, text=True, capture_output=True, env=env, timeout=timeout)
+                    answer = json.loads(out.read_text()) if res.returncode == 0 and out.exists() else None
+                else:  # agy takes its prompt as an argument
+                    args = [cli, f'-p={full}', '--output-format', 'json', '--json-schema', schema_text, '--sandbox']
+                    answer = _structured(run(args, text=True, capture_output=True, env=env, cwd=directory, timeout=timeout))
+                if answer:
+                    return answer
+                errors.append(f"{PROVIDERS[key]['label']} did not answer")
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                errors.append(f"{PROVIDERS[key]['label']}: {type(exc).__name__}")
+    if not errors:
+        raise NoAI('No AI tool is installed. Install Claude, Codex or agy and sign in.')
+    raise RuntimeError('; '.join(errors))

@@ -268,3 +268,53 @@ def test_setup_state_api(install):
     body = TestClient(server.app).get('/api/setup').json()
     assert body['needed'] is True and body['draft']['search']['roles'] == []
     assert 'Finance & banking' in body['catalog']['industries'] and body['ai']['ready'] in (True, False)
+
+
+# ------------------------------------------------------------ the resume fills the profile
+
+RAW_RESUME_READ = {
+    'about': {'name': 'Alex Rivera', 'email': 'alex@example.edu', 'phone': '', 'location': 'Springfield, CA', 'linkedin': '', 'website': ''},
+    'education': {'institution': 'Example State University', 'degree': 'bachelor', 'majors': ['Mechanical Engineering'], 'minors': [],
+                  'started': '2023-09', 'graduation': 'not a month', 'gpa': '3.6'},
+    'experience': [{'company': 'Acme', 'title': 'Intern', 'location': '', 'start': '2025-06', 'end': '2025-08', 'summary': 'Built fixtures'},
+                   {'company': 'NoDates', 'title': 'Intern', 'location': '', 'start': '', 'end': '', 'summary': ''}],
+    'projects': [{'name': 'Capstone', 'summary': 'Powder dispenser'}], 'skills': {'technical': ['CAD'], 'other': []}}
+
+
+def test_resume_reading_keeps_valid_facts_and_lists_what_is_missing():
+    from jobagent import resume_profile
+    profile = resume_profile.clean(RAW_RESUME_READ)
+    assert profile['education']['graduation'] == '' and len(profile['experience']) == 1  # bad month and a role without dates are dropped
+    assert resume_profile.gaps(profile) == ['your graduation month']
+
+
+def test_resume_upload_uses_the_students_ai_when_connected(install, monkeypatch):
+    from jobagent import ai_connect
+    monkeypatch.setattr(ai_connect, 'ask_json', lambda prompt, schema, system='', **kw: RAW_RESUME_READ)
+    monkeypatch.setattr(setup_routes, 'resume_text', lambda pdf, pages=3: 'Alex Rivera alex@example.edu')
+    setup_routes._uploaded_resume().parent.mkdir(parents=True, exist_ok=True)
+    setup_routes._uploaded_resume().write_bytes(b'%PDF-fixture')
+    out = setup_routes._read_stored_resume()
+    assert out['ai'] and out['profile']['about']['name'] == 'Alex Rivera' and out['gaps'] == ['your graduation month']
+
+
+def test_resume_upload_without_an_ai_still_finds_contact_details(install, monkeypatch):
+    from jobagent import ai_connect
+    monkeypatch.setattr(ai_connect, 'ask_json', lambda *a, **kw: (_ for _ in ()).throw(ai_connect.NoAI('none')))
+    monkeypatch.setattr(setup_routes, 'resume_text', lambda pdf, pages=3: 'Alex Rivera\nalex@example.edu')
+    setup_routes._uploaded_resume().parent.mkdir(parents=True, exist_ok=True)
+    setup_routes._uploaded_resume().write_bytes(b'%PDF-fixture')
+    out = setup_routes._read_stored_resume()
+    assert out['profile'] is None and out['found']['email'] == 'alex@example.edu'
+
+
+def test_each_student_saves_their_own_google_client_before_connecting_gmail(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.delenv('JOBAGENT_GOOGLE_CLIENT_ID', raising=False)
+    assert setup_routes.google_client() is None
+    with pytest.raises(HTTPException):
+        setup_routes.setup_gmail_client(setup_routes.GoogleClientForm(client_id='not-a-google-id', client_secret='x'))
+    pasted = json.dumps({'installed': {'client_id': 'abc.apps.googleusercontent.com', 'client_secret': 'shh'}})
+    assert setup_routes.setup_gmail_client(setup_routes.GoogleClientForm(client_json=pasted))['available']
+    assert setup_routes.google_client() == {'client_id': 'abc.apps.googleusercontent.com', 'client_secret': 'shh'}
+    assert 'accounts.google.com' in setup_routes.gmail_auth_url('http://127.0.0.1:8000/api/setup/gmail/callback')

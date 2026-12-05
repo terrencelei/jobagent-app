@@ -56,10 +56,11 @@ const STEPS = [
       <div id="drop" role="button" tabindex="0" aria-label="Upload your resume (PDF)">
         <i class="fa-regular fa-file-lines"></i>
         <strong>${meta.resume_uploaded ? 'Resume uploaded. Drop a new PDF to replace it.' : 'Start from your resume (optional)'}</strong>
-        <span class="lede" style="font-size:13px">Drop a PDF here or click to choose one. Contact details are filled in for you, and the file becomes the resume your applications send.</span>
+        <span class="lede" style="font-size:13px">Drop a PDF here or click to choose one. Your AI reads it to fill in your background (school, experience, projects, skills) and asks only for what it cannot find. The file becomes the resume your applications send.</span>
         <input type="file" id="resumeFile" accept="application/pdf" hidden>
       </div>
-      <div id="resumeNote" class="note hidden" role="status"></div>
+      ${noteHtml('resume')}
+      ${meta.resume_uploaded ? '<div><button type="button" class="btn" id="readResume">Read my resume again</button></div>' : ''}
     </div>
     <div class="panel tan">
       <div class="review">
@@ -180,9 +181,10 @@ function multi(path, options) {
 }
 
 let connectNote = {};
+const noteHtml = k => connectNote[k] ? `<div class="note ${connectNote[k].ok ? 'good' : 'bad'}" role="status">${esc(connectNote[k].text)}</div>` : '';
 function renderConnect() {
   const ai = meta.ai || {}, g = meta.gmail || {};
-  const note = k => connectNote[k] ? `<div class="note ${connectNote[k].ok ? 'good' : 'bad'}" role="status">${esc(connectNote[k].text)}</div>` : '';
+  const note = noteHtml;
   return `${head('Step 10', 'Connect your accounts', 'Your own AI subscription reads postings and fills forms. The rest is optional but saves you steps.')}
     <div class="panel tan"><div class="card">
       <h2><i class="fa-solid fa-shield-halved"></i> Only your accounts are used</h2>
@@ -218,10 +220,25 @@ function renderConnect() {
     </div></div>
     <div class="panel"><div class="card">
       <h2><i class="fa-regular fa-envelope"></i> Gmail</h2>
-      <span class="lede" style="font-size:13px">Lets JobAgent read verification codes and job-alert emails (read-only; it never sends, deletes or labels).</span>
-      ${g.connected ? '<div class="note good">Gmail is connected.</div>' : g.available
-        ? '<div><button type="button" class="btn dark" id="connectGmail"><i class="fa-brands fa-google"></i> Connect Gmail</button></div>'
-        : '<div class="note">Gmail connection is not available in this build.</div>'}
+      <span class="lede" style="font-size:13px">Lets JobAgent read verification codes and job-alert emails (read-only; it never sends, deletes or labels). Gmail is connected through your own Google Cloud project, so the access belongs to you alone. It takes about five minutes, once.</span>
+      ${g.connected ? '<div class="note good">Gmail is connected.</div>' : `
+      <details ${g.available ? '' : 'open'} style="margin:10px 0">
+        <summary><strong>${g.available ? 'Your Google client is saved (show the steps again)' : 'Create your Google client'}</strong></summary>
+        <ol class="lede" style="font-size:13px;margin:8px 0 0 18px;display:grid;gap:4px">
+          <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud, new project</a> and create one (any name).</li>
+          <li>Open <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener">the Gmail API page</a> and press Enable.</li>
+          <li>Under <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener">OAuth consent screen</a>, choose External, fill in the app name and your email, and add your own address as a test user. Then press <strong>Publish app</strong> so the sign-in does not expire after a week (Google will call it “unverified”; that is fine for your own use).</li>
+          <li>Under <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a>, choose Create credentials, OAuth client ID, type <strong>Desktop app</strong>.</li>
+          <li>Paste the client ID and secret here (or the whole downloaded JSON file).</li>
+        </ol>
+        <div class="fields">
+          <label>Client ID<input type="text" id="gClientId" autocomplete="off" placeholder="…apps.googleusercontent.com"></label>
+          <label>Client secret<input type="password" id="gClientSecret" autocomplete="off"></label>
+          <label class="wide">…or the whole JSON file<textarea id="gClientJson" rows="3" autocomplete="off"></textarea></label>
+        </div>
+        <div><button type="button" class="btn" id="saveGoogleClient">Save my Google client</button></div>
+      </details>
+      ${g.available ? '<div><button type="button" class="btn dark" id="connectGmail"><i class="fa-brands fa-google"></i> Connect Gmail</button></div>' : ''}`}
       ${note('gmail')}
     </div></div>`;
 }
@@ -262,6 +279,13 @@ function bindConnect() {
   $('saveSitePassword')?.addEventListener('click', async () => {
     try { await postJSON('/api/setup/site-password', {password: $('sitePassword').value}); meta.site_password_saved = true; connectNote.site = {ok: true, text: 'Saved to your credential store.'}; }
     catch (err) { connectNote.site = {ok: false, text: err.message}; }
+    render();
+  });
+  $('saveGoogleClient')?.addEventListener('click', async () => {
+    try {
+      meta.gmail = {...meta.gmail, ...await postJSON('/api/setup/gmail/client', {client_id: $('gClientId').value, client_secret: $('gClientSecret').value, client_json: $('gClientJson').value})};
+      connectNote.gmail = {ok: true, text: 'Saved. Now press Connect Gmail and sign in with your own Google account.'};
+    } catch (err) { connectNote.gmail = {ok: false, text: err.message}; }
     render();
   });
   $('connectGmail')?.addEventListener('click', async () => {
@@ -432,6 +456,7 @@ function bind() {
     drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
     file.addEventListener('change', () => file.files[0] && upload(file.files[0]));
   }
+  $('readResume')?.addEventListener('click', () => readResume(() => fetch('/api/setup/resume/read', {method: 'POST'})));
   $('toDashboard')?.addEventListener('click', e => { if (embedded) { e.preventDefault(); window.parent.postMessage({jobagent: 'setup-saved'}, location.origin); } });
 }
 
@@ -440,23 +465,42 @@ function rerenderKeepingFocus(path) {
   document.querySelector(`[data-tags="${CSS.escape(path)}"] input`)?.focus();
 }
 
-async function upload(file) {
-  const note = $('resumeNote');
-  note.className = 'note'; note.textContent = 'Reading your resume…';
+// Fill every still-empty field from what the resume said; the student's own entries are never overwritten.
+function applyResume(body) {
+  const filled = [], put = (obj, k, v, label) => { if (v && !String(obj[k] || '').trim()) { obj[k] = v; filled.push(label || k); } };
+  for (const [k, v] of Object.entries(body.found || {})) put(state.about, k, v);
+  const p = body.profile;
+  if (p) {
+    for (const [k, v] of Object.entries(p.about)) put(state.about, k, v);
+    const e = p.education;
+    for (const k of ['institution', 'degree', 'started', 'graduation', 'gpa']) put(state.education, k, e[k], 'education');
+    const fillList = (obj, key, items, taken, label, wrap = x => x) => { if (items.length && !taken) { obj[key] = items.map(wrap); filled.push(label); } };
+    fillList(state.education, 'majors', e.majors, state.education.majors.some(m => m.trim()), 'major');
+    fillList(state.education, 'minors', e.minors, state.education.minors.length, 'minors');
+    fillList(state, 'experience', p.experience, state.experience.some(r => r.company), 'experience', r => ({skills: [], caution: '', ...r}));
+    fillList(state, 'projects', p.projects, state.projects.some(x => x.name), 'projects', x => ({role: '', skills: [], caution: '', ...x}));
+    for (const k of ['technical', 'other']) fillList(state.skills, k, p.skills[k], state.skills[k].length, 'skills');
+  }
+  meta.resume_uploaded = true;
+  const uniq = [...new Set(filled)];
+  const gaps = body.gaps || [];
+  connectNote.resume = {ok: true, text: (uniq.length ? `Resume saved. Filled in your ${uniq.join(', ')}; check each step.` : 'Resume saved. It will be attached to your applications.')
+    + (body.ai_error ? ` Your AI could not read it in full (${body.ai_error}).` : !body.ai ? ' Connect your AI in the last step, then use “Read my resume again” to fill in the rest.' : '')
+    + (p && gaps.length ? ` Still needed from you: ${gaps.join(', ')}.` : '')};
+  render();
+}
+
+async function readResume(request) {
+  connectNote.resume = {ok: true, text: 'Reading your resume…'}; render();
   try {
-    const res = await fetch('/api/setup/resume', {method: 'POST', headers: {'Content-Type': 'application/pdf'}, body: file});
+    const res = await request();
     const body = await res.json();
     if (!res.ok) throw new Error(body.detail || 'Upload failed');
-    const found = body.found || {};
-    const filled = [];
-    for (const [k, v] of Object.entries(found)) if (v && !state.about[k]) { state.about[k] = v; filled.push(k); }
-    meta.resume_uploaded = true;
-    note.className = 'note good';
-    note.textContent = filled.length ? `Resume saved. Filled in your ${filled.join(', ')}; check them on the next step.` : 'Resume saved. It will be attached to your applications.';
-  } catch (err) {
-    note.className = 'note bad'; note.textContent = err.message;
-  }
+    applyResume(body);
+  } catch (err) { connectNote.resume = {ok: false, text: err.message}; render(); }
 }
+
+const upload = file => readResume(() => fetch('/api/setup/resume', {method: 'POST', headers: {'Content-Type': 'application/pdf'}, body: file}));
 
 function go(i) {
   if (i > step && !validate(step)) { render(); document.querySelector('[aria-invalid=true]')?.focus(); return; }
